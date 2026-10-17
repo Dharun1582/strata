@@ -1,0 +1,51 @@
+[project]
+name = "strata-api"
+version = "0.1.0"
+description = "Strata API — a gallery on top of your own S3-compatible storage"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "See LICENSE in repository root" }
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic-settings>=2.4",
+    "sqlalchemy[asyncio]>=2.0.30",
+    "asyncpg>=0.29",
+    "authlib>=1.3",
+    "httpx>=0.27",
+    "itsdangerous>=2.2",
+    "pyjwt>=2.9",
+    "cryptography>=43",
+    "boto3>=1.35",
+    "pillow>=10.4",
+    "pillow-heif>=0.18",
+    "imageio-ffmpeg>=0.6.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "moto[server]>=5",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

@@ -1,0 +1,9 @@
+# Supabase CLI / GitHub integration config.
+# In Supabase → Project Settings → Integrations → GitHub, set the working
+# directory to "strata-api" so migrations in supabase/migrations are deployed.
+project_id = "strata"
+
+[api]
+# Strata's tables are not exposed through the Data API; only the backend reads them.
+enabled = true
+schemas = ["public"]
