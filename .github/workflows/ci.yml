@@ -1,0 +1,82 @@
+# Checks every pull request and push. Render deploys main only after these pass
+# (autoDeployTrigger: checksPass in render.yaml), so this is the gate for production.
+name: CI
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (lint + tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: strata-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: strata-api/uv.lock
+      - run: uv sync --frozen --python 3.13
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run pytest -q
+
+  frontend:
+    name: Frontend (type-check + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: strata
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: strata/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
+  image:
+    name: Docker image (build + smoke test)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: strata:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start the container with throwaway settings
+        # PORT=10000 like Render, to check the image listens where it's told.
+        run: |
+          docker run -d --name strata -p 8080:10000 -e PORT=10000 \
+            -e DATABASE_URL=postgresql://ci:ci@127.0.0.1:1/ci \
+            -e GOOGLE_CLIENT_ID=ci -e GOOGLE_CLIENT_SECRET=ci \
+            -e SESSION_SECRET="$(openssl rand -base64 48)" \
+            -e CREDENTIALS_ENCRYPTION_KEYS="1:$(openssl rand -base64 32)" \
+            strata:ci
+      - name: Health check, app page and published-album page
+        run: |
+          for _ in $(seq 1 30); do curl -fsS localhost:8080/api/health && break; sleep 1; done
+          curl -fsS localhost:8080/api/health | grep -q '"ok"'
+          curl -fsS localhost:8080/ | grep -q '<div id="root">'
+          curl -fsS localhost:8080/@someone/some-album | grep -q 'view-'
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/api/does-not-exist)" = 404
+      - name: Container logs
+        if: always()
+        run: docker logs strata

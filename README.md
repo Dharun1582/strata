@@ -185,9 +185,73 @@ bundle without a framework (about 6 KB of JavaScript, gzipped), so it loads fast
 **Hosting:** the frontend has two entry points. Configure your host to rewrite `/@*` →
 `/view.html`, and everything else → `/index.html`. In development, Vite does this for you.
 
+## Deploy (Render + GitHub Actions)
+
+Production is one Docker image (`Dockerfile`) that runs the API and also serves the built
+frontend, so the whole app lives on one address. It runs on Render's **free** plan in Singapore,
+Render's closest region to India. Supabase stays as the database.
+
+**How it works**
+
+- **GitHub Actions** (`.github/workflows/ci.yml`) runs on every push and pull request:
+  - backend lint and tests
+  - frontend type-check and build
+  - a Docker build, with the image started and smoke-tested
+- **Render** (`render.yaml`) deploys `main` **only after those checks pass**
+  (`autoDeployTrigger: checksPass`). It builds the image, starts it, and switches over once
+  `/api/health` responds.
+- **Secrets** (database URL, Google OAuth keys, encryption key) are stored in Render, never in
+  the repo or the image. Render generates the session secret.
+- **Database changes** still deploy through Supabase's GitHub integration.
+
+**What the free plan means**
+
+- **Sleeps when idle.** After 15 minutes without visits the app stops, and the next visit
+  takes **about a minute** while it starts again.
+- **Small machine.** 512 MB of memory and a tenth of a CPU, so thumbnails are made one at a
+  time (`DERIVATIVE_CONCURRENCY=1`) and take a few seconds each.
+- **Monthly limits.** 750 instance hours and limited bandwidth. Photos and videos don't count:
+  they go straight between browsers and your bucket.
+- **Supabase's free plan** pauses a project after a week without activity, so open the app now
+  and then.
+- **Room to grow.** A paid Render instance removes the sleep and the CPU limit, with no code
+  changes.
+
+### One-time setup
+
+1. **Sign up at https://render.com** with GitHub, and give Render access to this repository.
+2. **Create the service.** New → **Blueprint** → choose this repo. Render reads `render.yaml`
+   and asks for four values:
+
+   | Variable | Value |
+   |---|---|
+   | `DATABASE_URL` | Supabase → Connect → **Session pooler** connection string (port 5432) |
+   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From your Google OAuth client |
+   | `CREDENTIALS_ENCRYPTION_KEYS` | The **same value as your local `.env`** if production uses the same Supabase database. Otherwise, a new one from `uv run python -m app.core.crypto`. Back it up. |
+
+   Apply it. The first build takes a few minutes, and the app's address appears at the top of
+   the service page, for example `https://strata-xxxx.onrender.com`.
+3. **Update your Google OAuth client** (Google Cloud Console → APIs & Services → Credentials).
+   Add that address as an authorized JavaScript origin, and
+   `https://strata-xxxx.onrender.com/api/auth/google/callback` as a redirect URI. Publish the
+   consent screen when you want anyone, not just test users, to sign in.
+4. **Allow the new address in your bucket's CORS**: open the live app, sign in, then go to
+   Settings → Storage → Change and reconnect. That adds the new origin to your bucket's CORS.
+
+From then on, **push to `main`**. Once CI is green, Render deploys, and `/api/health` reports
+the running commit. A failed deploy never replaces the running version, and you can roll back
+to an earlier deploy from the service's **Events** page.
+
+**Custom domain:** add it under the service's Settings → Custom Domains, set the environment
+variable `FRONTEND_URL` to `https://your.domain`, then update the OAuth client and reconnect
+storage. `GOOGLE_REDIRECT_URI` follows `FRONTEND_URL` automatically.
+
+**Run the production image locally:** from the repo root, run `docker build -t strata .`, then
+`docker run -p 8080:8080 --env-file strata-api/.env -e FRONTEND_URL=http://localhost:8080 strata`.
+Open http://localhost:8080; the Google client needs that address as an origin and redirect URI too.
+
 ## Roadmap
 
-- Deployment (a single container) and CI/CD
 - S3-compatible providers (Cloudflare R2, Backblaze B2, Wasabi)
 - Optional space-saving compression for photo uploads
 - Multipart uploads for files over 5 GB

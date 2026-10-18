@@ -20,7 +20,14 @@ from app.storage.registry import get_storage_registry
 log = logging.getLogger(__name__)
 
 # Image decoding is memory hungry; don't process too many at once per process.
-_limit = asyncio.Semaphore(2)
+_semaphore: asyncio.Semaphore | None = None
+
+
+def _limit() -> asyncio.Semaphore:
+    global _semaphore
+    if _semaphore is None:
+        _semaphore = asyncio.Semaphore(get_settings().derivative_concurrency)
+    return _semaphore
 
 
 _in_flight: set[uuid.UUID] = set()
@@ -70,7 +77,7 @@ async def _generate(user_id: uuid.UUID, media_ids: list[uuid.UUID]) -> None:
             return
         service = DerivativeService(session, storage, processors)
         for media_id in media_ids:
-            async with _limit:
+            async with _limit():
                 try:
                     await service.run(user_id, media_id)
                 except Exception:

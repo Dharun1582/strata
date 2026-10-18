@@ -1,14 +1,17 @@
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.routes import albums, auth, me, media, public, storage
 from app.core.config import get_settings
 from app.db.session import dispose_engine
+from app.frontend import mount_frontend
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -66,9 +69,17 @@ def create_app() -> FastAPI:
     for module in routers:
         app.include_router(module.router, prefix="/api")
 
+    # Which commit is running (Render sets RENDER_GIT_COMMIT), so a deploy can be checked.
+    version = (os.environ.get("RENDER_GIT_COMMIT") or os.environ.get("APP_VERSION") or "dev")[:12]
+
     @app.get("/api/health", tags=["meta"])
     async def health():
-        return {"status": "ok"}
+        return {"status": "ok", "version": version}
+
+    # Production: the same server also serves the built frontend.
+    if settings.static_dir:
+        mount_frontend(app, settings.static_dir)
+        app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     return app
 

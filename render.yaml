@@ -1,0 +1,38 @@
+# Render Blueprint for Strata: one free web service built from the Dockerfile.
+# Render → New → Blueprint → pick this repo. See README → Deploy.
+services:
+  - type: web
+    name: strata
+    runtime: docker
+    plan: free
+    region: singapore # closest Render region to India
+    branch: main
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    # Deploy main only after the GitHub Actions checks (.github/workflows/ci.yml) pass.
+    autoDeployTrigger: checksPass
+    buildFilter:
+      ignoredPaths:
+        - "**/*.md"
+        - strata-api/tests/**
+        - strata-api/supabase/**
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      # 512 MB machine: make thumbnails one photo at a time.
+      - key: DERIVATIVE_CONCURRENCY
+        value: "1"
+      # FRONTEND_URL and GOOGLE_REDIRECT_URI default to this service's onrender.com
+      # address. Set FRONTEND_URL only when you add a custom domain.
+      - key: SESSION_SECRET
+        generateValue: true
+      # Asked for once, when you create the Blueprint. Stored only in Render.
+      - key: DATABASE_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: CREDENTIALS_ENCRYPTION_KEYS
+        sync: false

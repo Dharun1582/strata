@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,13 +17,21 @@ class Settings(BaseSettings):
 
     # --- URLs --------------------------------------------------------------------
     # Where the browser reaches the frontend. Used for post-login redirects and CORS.
+    # On Render it defaults to the service's own https://….onrender.com address.
     frontend_url: str = "http://localhost:5173"
+    # Set by Render. Used as the default frontend_url there.
+    render_external_url: str | None = None
+
+    # Folder with the built frontend (strata/dist). When set, the API serves it too,
+    # so the whole app runs on one origin. The Docker image sets this.
+    static_dir: str | None = None
 
     # --- Google OAuth ------------------------------------------------------------
     google_client_id: str
     google_client_secret: str
     # Must exactly match an "Authorized redirect URI" in Google Cloud Console.
-    google_redirect_uri: str = "http://localhost:5173/api/auth/google/callback"
+    # Defaults to <frontend_url>/api/auth/google/callback.
+    google_redirect_uri: str = ""
 
     # --- Secrets -----------------------------------------------------------------
     # Signs the session cookie (JWT). Any long random string.
@@ -45,6 +53,19 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 5 * 1024**3  # single-PUT S3 limit
     thumbnail_size: int = 400
     preview_size: int = 1600
+
+    # How many photos get thumbnails at once. Each large or HEIC photo needs a few
+    # hundred MB while it's processed, so use 1 on 512 MB machines.
+    derivative_concurrency: int = Field(default=2, ge=1, le=8)
+
+    @model_validator(mode="after")
+    def _derive_urls(self) -> "Settings":
+        if "frontend_url" not in self.model_fields_set and self.render_external_url:
+            self.frontend_url = self.render_external_url
+        self.frontend_url = self.frontend_url.rstrip("/")
+        if not self.google_redirect_uri:
+            self.google_redirect_uri = f"{self.frontend_url}/api/auth/google/callback"
+        return self
 
     @property
     def cookie_secure(self) -> bool:

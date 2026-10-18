@@ -1,0 +1,17 @@
+# Keep the build context small and secrets out of the image.
+.git
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+!**/.env.example
+client_secret_*.json
+*.pem
+strata-api/tests
+strata-api/supabase
